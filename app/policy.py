@@ -25,17 +25,15 @@ def authorize_project(conn, user_id: int, project_id: int, allowed: tuple[str, .
     _check(row["role"] if row else None, allowed, "project")
 
 
-def authorize_plot(conn, user_id: int, plot_id: int, allowed: tuple[str, ...]) -> int:
-    """Returns the plot's project_id."""
+def authorize_plot(conn, user_id: int, plot_id: int, allowed: tuple[str, ...]) -> None:
     row = conn.execute(
-        """SELECT p.project_id, m.role
+        """SELECT m.role
            FROM plots p
            JOIN project_members m ON m.project_id = p.project_id AND m.user_id = %s
            WHERE p.id = %s""",
         (user_id, plot_id),
     ).fetchone()
     _check(row["role"] if row else None, allowed, "plot")
-    return row["project_id"]
 
 
 def authorize_sensor(conn, user_id: int, sensor_id: int, allowed: tuple[str, ...]) -> None:

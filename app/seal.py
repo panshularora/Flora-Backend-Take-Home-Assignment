@@ -12,6 +12,11 @@ import threading
 from datetime import datetime, timezone
 from typing import Protocol
 
+import psycopg
+from psycopg.rows import dict_row
+
+from app import config
+
 GENESIS_HASH = "0" * 64
 SEAL_LOCK_ID = 7001  # pg advisory lock so two runs can never seal at the same time
 
@@ -162,10 +167,5 @@ def run_forever(pool, stop: threading.Event, interval_seconds: int) -> None:
 
 
 if __name__ == "__main__":
-    import psycopg
-    from psycopg.rows import dict_row
-
-    from app import config
-
     with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, autocommit=True) as c:
         print(seal_new_readings(c) or "nothing to seal")

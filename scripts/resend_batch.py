@@ -1,6 +1,6 @@
 """Re-send one day's batch for a sensor, to show duplicates are skipped.
 
-    docker compose exec api python scripts/resend_batch.py S3 20
+    docker compose exec api python -m scripts.resend_batch S3 20
 """
 import json
 import os
@@ -9,8 +9,7 @@ from pathlib import Path
 
 import httpx
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.generate import day_batch  # noqa: E402
+from scripts.generate import day_batch
 
 sensor, day = sys.argv[1], int(sys.argv[2])
 keys = json.loads((Path(__file__).resolve().parent.parent / "demo_keys.json").read_text())["device_keys"]

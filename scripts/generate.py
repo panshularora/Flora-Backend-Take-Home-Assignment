@@ -11,7 +11,7 @@ Built-in messiness:
   - S5: one batch overlaps half of the previous day                     -> overlapping batch
   - S5: its clock drifts +30 s per day
   - 5 impossible readings: 4 out-of-range levels, 1 timestamp in 2027
-Run `python scripts/generate.py` to print a summary.
+Run `python -m scripts.generate` to print a summary.
 """
 import random
 from datetime import datetime, timedelta, timezone

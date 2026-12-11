@@ -16,7 +16,7 @@
 
 ## How access is enforced
 
-All checks live in `app/policy.py`. Each endpoint that touches project data calls one of `authorize_project / authorize_plot / authorize_sensor / authorize_reading` before doing anything else. Each check is one SQL query that joins the object to its project and to the caller's row in `project_members`:
+All checks live in `app/policy.py`. Each endpoint that touches one project's data calls one of `authorize_project / authorize_plot / authorize_sensor / authorize_reading` before doing anything else. Each check is one SQL query that joins the object to its project and to the caller's row in `project_members`. The two exceptions: `GET /projects`, which only lists the caller's own memberships, and `/verify`, which needs any valid token and returns only ids (see the production list below).
 
 | Role | Read project data | Correct readings | Add plots, sensors, members; revoke keys |
 |---|---|---|---|
@@ -27,7 +27,7 @@ All checks live in `app/policy.py`. Each endpoint that touches project data call
 
 Non-members get 404 instead of 403, so they can't probe which plot ids exist.
 
-**Why a central policy layer and not Postgres RLS.** One small module is easy to read, test and explain. The tests try every read endpoint as a member of another project, and every write endpoint as viewer and field. The weakness is that a new endpoint that *forgets* to call the policy would leak. RLS would stop that at the database level, but it needs a per-request `SET app.user_id`, a non-superuser app role, and separate paths for ingest and the sealing job (which act for no user). I judged that too much for this scope. It's the first thing I would add before production (see below).
+**Why a central policy layer and not Postgres RLS.** One small module is easy to read, test and explain. The tests call every plot and reading endpoint as a member of another project, every write endpoint as a viewer, and every owner-only endpoint as field. The weakness is that a new endpoint that *forgets* to call the policy would leak. RLS would stop that at the database level, but it needs a per-request `SET app.user_id`, a non-superuser app role, and separate paths for ingest and the sealing job (which act for no user). I judged that too much for this scope. It's the first thing I would add before production (see below).
 
 Readings are also protected inside the database: a trigger rejects every `UPDATE` and `DELETE` on `readings`, `seal_batches`, `seal_items` and `anchors`.
 
@@ -35,6 +35,7 @@ Readings are also protected inside the database: a trigger rejects every `UPDATE
 
 An attacker **could**:
 - Send fake readings for that one sensor with sequence numbers it hasn't used yet. These would be stored, then sealed, and would look real.
+- Claim sequence numbers the real sensor hasn't reached yet. When the real readings arrive later, they're skipped as duplicates. (Spotting this needs a check that seq numbers and timestamps move forward together, which isn't built.)
 - Send up to 1,000 readings per request, with no rate limit, to fill the database.
 
 An attacker **could not**:
@@ -68,5 +69,5 @@ A database superuser can turn off the triggers and edit rows (the demo does this
 4. Rate limiting and request size limits on `/ingest` and `/auth/login`, and lockout after repeated failed logins.
 5. Limit `/verify` to an auditor or owner role. It returns only ids today, but those ids come from every project.
 6. Use HTTPS only, keep secrets in a secret manager (not env defaults), and require a strong `JWT_SECRET` at startup.
-7. Optionally, per-device signing keys (HMAC over each batch), so a key copied from transit traffic is less useful. Also key rotation, not only revocation.
+7. Per-device signing (an HMAC over each batch), so the key itself never travels over the network. Also key rotation, not only revocation.
 8. Audit-log the admin actions (members added, sensors created or revoked). Today only reading corrections carry an author.

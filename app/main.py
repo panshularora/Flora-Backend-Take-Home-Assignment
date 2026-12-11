@@ -40,7 +40,7 @@ def current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> int:
         raise HTTPException(401, "invalid or expired token")
 
 
-def current_sensor(x_device_key: str = Header(...), conn=Depends(db.get_conn)) -> dict:
+def current_sensor(x_device_key: str = Header(), conn=Depends(db.get_conn)) -> dict:
     row = conn.execute(
         "SELECT id, plot_id, revoked_at FROM sensors WHERE key_hash = %s",
         (security.hash_device_key(x_device_key),),
@@ -196,6 +196,14 @@ def ingest(body: IngestIn, sensor: dict = Depends(current_sensor), conn=Depends(
 
 # ---------- read API ----------
 
+def check_range(from_, to) -> None:
+    if to < from_:
+        raise HTTPException(422, "'to' must not be before 'from'")
+
+
+def round_cm(value) -> float | None:
+    return None if value is None else round(float(value), 2)
+
 def reading_out(r: dict) -> dict:
     return {
         "id": r["id"], "sensor_id": r["sensor_id"], "seq": r["seq"], "version": r["version"],
@@ -216,6 +224,7 @@ def plot_readings(
 ):
     """Current version of each reading with from <= ts < to, ordered by device time."""
     policy.authorize_plot(conn, user_id, plot_id, policy.READ)
+    check_range(from_, to)
     rows = conn.execute(
         """SELECT * FROM current_readings
            WHERE plot_id = %s AND device_ts >= %s AND device_ts < %s
@@ -241,8 +250,7 @@ def plot_daily(
     """One row per sensor per UTC day, including days with no readings.
     min/max/mean ignore flagged readings; coverage = readings / 96."""
     policy.authorize_plot(conn, user_id, plot_id, policy.READ)
-    if to < from_:
-        raise HTTPException(422, "'to' must not be before 'from'")
+    check_range(from_, to)
     rows = conn.execute(
         """WITH days AS (
                SELECT d::date AS day FROM generate_series(%(from)s::date, %(to)s::date, interval '1 day') d
@@ -269,11 +277,10 @@ def plot_daily(
            ORDER BY d.day, s.sensor_id""",
         {"plot": plot_id, "from": from_, "to": to},
     ).fetchall()
-    as_float = lambda v: None if v is None else round(float(v), 2)
     return [
         {
             "day": r["day"], "sensor_id": r["sensor_id"], "readings": r["readings"], "flagged": r["flagged"],
-            "min_cm": as_float(r["min_cm"]), "max_cm": as_float(r["max_cm"]), "mean_cm": as_float(r["mean_cm"]),
+            "min_cm": round_cm(r["min_cm"]), "max_cm": round_cm(r["max_cm"]), "mean_cm": round_cm(r["mean_cm"]),
             "coverage": round(r["readings"] / config.EXPECTED_PER_DAY, 3),
         }
         for r in rows
@@ -292,6 +299,7 @@ def plot_gaps(
     """Per sensor, every stretch longer than min_hours with no reading, including a gap
     at the start (from -> first reading) or end (last reading -> to) of the range."""
     policy.authorize_plot(conn, user_id, plot_id, policy.READ)
+    check_range(from_, to)
     rows = conn.execute(
         """WITH plot_sensors AS (
                SELECT id AS sensor_id FROM sensors WHERE plot_id = %(plot)s
@@ -369,11 +377,10 @@ def reading_history(reading_id: int, user_id: int = Depends(current_user), conn=
 
 # ---------- tamper evidence ----------
 
-@app.get("/verify", tags=["tamper-evidence"])
+@app.get("/verify", tags=["tamper-evidence"], dependencies=[Depends(current_user)])
 def verify(
     from_: datetime | None = Query(None, alias="from", description="sealed_at lower bound"),
     to: datetime | None = Query(None, description="sealed_at upper bound"),
-    user_id: int = Depends(current_user),
     conn=Depends(db.get_conn),
 ):
     """Recompute the hashes of every batch sealed in the range and report readings

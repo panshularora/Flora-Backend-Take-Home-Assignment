@@ -70,7 +70,7 @@ def test_viewer_cannot_write(client, conn, data):
                        json={"level_cm": 1, "reason": "test"}).status_code == 403
 
 
-def test_field_cannot_add_plots_sensors_or_members(client, data):
+def test_field_cannot_add_plots_sensors_members_or_revoke_keys(client, data):
     f = data["field_A"]
     p = data["project_A"]
     assert client.post(f"/projects/{p}/plots", headers=f,
@@ -79,6 +79,7 @@ def test_field_cannot_add_plots_sensors_or_members(client, data):
                        json={"plot_id": data["plot_A"], "serial": "x"}).status_code == 403
     assert client.post(f"/projects/{p}/members", headers=f,
                        json={"email": "owner_B@example.com", "role": "viewer"}).status_code == 403
+    assert client.post(f"/sensors/{data['sensor_A']}/revoke", headers=f).status_code == 403
 
 
 def test_owner_can_add_plot_sensor_and_member(client, data):

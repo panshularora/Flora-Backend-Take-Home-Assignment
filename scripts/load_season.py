@@ -1,7 +1,7 @@
 """Load the generated season through the real API, then run the sealing job once.
 
 Run inside the API container on a fresh database:
-    docker compose exec api python scripts/load_season.py
+    docker compose exec api python -m scripts.load_season
 
 1. Creates the organisation, two projects and demo users directly in the database
    (there is no sign-up endpoint).
@@ -19,9 +19,8 @@ import httpx
 import psycopg
 from psycopg.rows import dict_row
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app import config, seal, security  # noqa: E402
-from scripts.generate import PLOTS, SENSORS, generate_season  # noqa: E402
+from app import config, seal, security
+from scripts.generate import PLOTS, SENSORS, generate_season
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 PASSWORD = "demo-password"  # synthetic demo users only
