@@ -16,7 +16,7 @@
 
 ## How access is enforced
 
-All checks live in `app/policy.py`. Each endpoint that touches one project's data calls one of `authorize_project / authorize_plot / authorize_sensor / authorize_reading` before doing anything else. Each check is one SQL query that joins the object to its project and to the caller's row in `project_members`. The two exceptions: `GET /projects`, which only lists the caller's own memberships, and `/verify`, which needs any valid token and returns only ids (see the production list below).
+All checks live in `app/policy.py`. Each endpoint that touches one project's data first calls `authorize(conn, user, kind, id, allowed_roles)`. It finds the project that the project, plot, sensor or reading belongs to, then the caller's role in that project. The two exceptions: `GET /projects`, which only lists the caller's own memberships, and `/verify`, which needs any valid token and returns only ids (see the production list below).
 
 | Role | Read project data | Correct readings | Add plots, sensors, members; revoke keys |
 |---|---|---|---|

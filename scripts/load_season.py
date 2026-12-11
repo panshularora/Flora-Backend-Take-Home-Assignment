@@ -16,10 +16,8 @@ import sys
 from pathlib import Path
 
 import httpx
-import psycopg
-from psycopg.rows import dict_row
 
-from app import config, seal, security
+from app import db, seal, security
 from scripts.generate import PLOTS, SENSORS, generate_season
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
@@ -63,8 +61,7 @@ def login(client: httpx.Client, email: str) -> dict:
 
 
 def main() -> None:
-    with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, autocommit=True) as conn, \
-            httpx.Client(base_url=API_URL, timeout=60) as client:
+    with db.connect() as conn, httpx.Client(base_url=API_URL, timeout=120) as client:
         projects = seed_database(conn)
         owners = {"A": login(client, "owner.a@example.com"), "B": login(client, "owner.b@example.com")}
 

@@ -1,62 +1,33 @@
-"""Central access policy. Every endpoint that touches project data goes through here.
+"""Access rules. Every endpoint that touches project data calls `authorize` first.
 
-- Not a member of the project            -> 404 (we don't reveal that it exists)
-- Member, but role not allowed           -> 403
+1. Find which project the thing (project, plot, sensor or reading) belongs to.
+2. Look up the caller's role in that project.
+   - not a member      -> 404 (we don't even reveal that it exists)
+   - role not allowed  -> 403
 """
 from fastapi import HTTPException
 
 READ = ("owner", "field", "viewer")
-WRITE_DATA = ("owner", "field")  # e.g. correcting a reading
-ADMIN = ("owner",)               # adding plots, sensors and members
+WRITE_DATA = ("owner", "field")  # correcting a reading
+ADMIN = ("owner",)               # adding plots, sensors and members, revoking keys
+
+PROJECT_OF = {
+    "project": "SELECT id AS project_id FROM projects WHERE id = %s",
+    "plot": "SELECT project_id FROM plots WHERE id = %s",
+    "sensor": "SELECT p.project_id FROM sensors s JOIN plots p ON p.id = s.plot_id WHERE s.id = %s",
+    "reading": "SELECT p.project_id FROM readings r JOIN plots p ON p.id = r.plot_id WHERE r.id = %s",
+}
 
 
-def _check(role: str | None, allowed: tuple[str, ...], what: str) -> None:
-    if role is None:
-        raise HTTPException(404, f"{what} not found")
-    if role not in allowed:
-        raise HTTPException(403, f"role '{role}' is not allowed to do this")
-
-
-def authorize_project(conn, user_id: int, project_id: int, allowed: tuple[str, ...]) -> None:
-    row = conn.execute(
-        "SELECT role FROM project_members WHERE project_id = %s AND user_id = %s",
-        (project_id, user_id),
-    ).fetchone()
-    _check(row["role"] if row else None, allowed, "project")
-
-
-def authorize_plot(conn, user_id: int, plot_id: int, allowed: tuple[str, ...]) -> None:
-    row = conn.execute(
-        """SELECT m.role
-           FROM plots p
-           JOIN project_members m ON m.project_id = p.project_id AND m.user_id = %s
-           WHERE p.id = %s""",
-        (user_id, plot_id),
-    ).fetchone()
-    _check(row["role"] if row else None, allowed, "plot")
-
-
-def authorize_sensor(conn, user_id: int, sensor_id: int, allowed: tuple[str, ...]) -> None:
-    row = conn.execute(
-        """SELECT m.role
-           FROM sensors s
-           JOIN plots p ON p.id = s.plot_id
-           JOIN project_members m ON m.project_id = p.project_id AND m.user_id = %s
-           WHERE s.id = %s""",
-        (user_id, sensor_id),
-    ).fetchone()
-    _check(row["role"] if row else None, allowed, "sensor")
-
-
-def authorize_reading(conn, user_id: int, reading_id: int, allowed: tuple[str, ...]) -> dict:
-    """Returns the reading row. Access follows the plot the reading belongs to."""
-    row = conn.execute(
-        """SELECT r.*, m.role
-           FROM readings r
-           JOIN plots p ON p.id = r.plot_id
-           JOIN project_members m ON m.project_id = p.project_id AND m.user_id = %s
-           WHERE r.id = %s""",
-        (user_id, reading_id),
-    ).fetchone()
-    _check(row["role"] if row else None, allowed, "reading")
-    return row
+def authorize(conn, user_id: int, kind: str, object_id: int, allowed: tuple[str, ...]) -> None:
+    found = conn.execute(PROJECT_OF[kind], (object_id,)).fetchone()
+    member = None
+    if found:
+        member = conn.execute(
+            "SELECT role FROM project_members WHERE project_id = %s AND user_id = %s",
+            (found["project_id"], user_id),
+        ).fetchone()
+    if member is None:
+        raise HTTPException(404, f"{kind} not found")
+    if member["role"] not in allowed:
+        raise HTTPException(403, f"role '{member['role']}' is not allowed to do this")

@@ -9,7 +9,6 @@ Built-in messiness:
   - S1: one day's batch arrives shuffled                                -> out-of-order within a batch
   - S3: one day's batch is sent twice                                   -> duplicate batch
   - S5: one batch overlaps half of the previous day                     -> overlapping batch
-  - S5: its clock drifts +30 s per day
   - 5 impossible readings: 4 out-of-range levels, 1 timestamp in 2027
 Run `python -m scripts.generate` to print a summary.
 """
@@ -64,12 +63,11 @@ def generate_season(seed: int = 42) -> list[dict]:
     for sensor, plot in SENSORS.items():
         days = [[] for _ in range(SEASON_DAYS)]
         for i in range(n):
-            true_ts = SEASON_START + i * STEP
-            if sensor == "S2" and OUTAGE_S2[0] <= true_ts < OUTAGE_S2[1]:
+            ts = SEASON_START + i * STEP
+            if sensor == "S2" and OUTAGE_S2[0] <= ts < OUTAGE_S2[1]:
                 continue  # sensor was down: nothing recorded
-            drift = timedelta(seconds=30 * (i / PER_DAY)) if sensor == "S5" else timedelta(0)
             level = plot_levels[plot][i] + rng.gauss(0, 0.3)
-            days[i // PER_DAY].append({"seq": i + 1, "ts": (true_ts + drift).isoformat(), "level_cm": round(level, 2)})
+            days[i // PER_DAY].append({"seq": i + 1, "ts": ts.isoformat(), "level_cm": round(level, 2)})
         per_sensor_days[sensor] = days
 
     # Impossible values (kept and flagged by the service).

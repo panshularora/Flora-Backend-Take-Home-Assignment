@@ -57,13 +57,13 @@ Full schema at `http://localhost:8000/docs`.
 
 ## Main design choices
 
-- **Uniqueness.** A reading is identified by **(sensor, device sequence number)**. Ingest does `INSERT … ON CONFLICT DO NOTHING`, so the same batch sent twice, an overlapping batch or a repeat inside one batch is counted as `duplicates`, never stored twice. The timestamp is not part of the key because device clocks drift. Late and out-of-order readings are just inserts.
+- **Uniqueness.** A reading is identified by **(sensor, device sequence number)**. Ingest inserts each reading with `ON CONFLICT DO NOTHING`, inside one transaction per batch, so the same batch sent twice, an overlapping batch or a repeat inside one batch is counted as `duplicates`, never stored twice. The timestamp is not part of the key because device clocks drift. Late and out-of-order readings are just inserts.
 - **Impossible values are flagged.** A level below −50 cm or above +40 cm, or a timestamp more than 5 minutes in the future, is stored with a `flags` array. Daily min/max/mean ignore flagged readings, but `readings` and `coverage` count them, and the flags are returned in the readings list.
 - **Append-only readings.** A database trigger rejects `UPDATE` and `DELETE` on `readings`, `seal_batches`, `seal_items` and `anchors`. A correction inserts version *n+1* with `supersedes_id`, `corrected_by` and `correction_reason`. The `current_readings` view shows the latest version and `/history` shows all of them.
 - **Access control in one place.** All checks go through `app/policy.py`. Each data endpoint first resolves the plot, sensor or reading to its project and the caller's role there, in a single SQL join. I chose this over Postgres RLS to keep it simple and easy to test; see SECURITY.md. A non-member gets 404, so other projects' ids aren't revealed. A member whose role is too low gets 403.
-- **Tamper evidence.** The sealing job (in the API process, hourly; or `python -m app.seal`) takes every reading not sealed yet and hashes each row's fields. It then stores `batch_hash = sha256(prev_batch_hash ‖ reading hashes)`: a hash chain. The batch hash is passed to an `AnchorWriter` interface, whose only implementation writes to an `anchors` table; a blockchain writer could replace it. `/verify` recomputes each reading's hash, the batch hash, the link to the previous batch and the anchor. It reports changed readings, deleted readings and broken batches. Unsealed readings are found with `NOT EXISTS` rather than "id greater than the last one", so a slow transaction committing late can't be skipped.
-- **Daily summary and gaps.** The daily summary has one row per sensor per UTC day, including empty days, with coverage = readings / 96. Gaps are found per sensor with `lag()` over timestamps. The range edges count, so a sensor silent at the start or end of the range, or the whole range, still shows up.
-- **Simple stack.** Raw SQL with psycopg 3, plain `.sql` migrations with a 20-line runner (`app/db.py`), and no ORM.
+- **Tamper evidence.** The sealing job (in the API process, hourly; or `python -m app.seal`) takes every reading not sealed yet and hashes each row's fields. It then stores `batch_hash = sha256(prev_batch_hash ‖ reading hashes)`: a hash chain. The batch hash is passed to an anchor object (`TableAnchor`, which writes to an `anchors` table). A blockchain writer with the same `write`/`read` methods could replace it. `/verify` recomputes each reading's hash, the batch hash, the link to the previous batch and the anchor. It reports changed readings, deleted readings and broken batches. "Not sealed yet" means "no row in `seal_items`", not "id greater than the last one", so a reading from a slow transaction that commits late is never skipped.
+- **Daily summary and gaps.** The daily summary has one row per sensor per UTC day, including empty days, with coverage = readings / 96. Gaps: for each sensor, walk its timestamps in order (with `from` and `to` added at the ends) and report every step longer than 6 hours. Because of the ends, a sensor silent at the start or end of the range, or the whole range, still shows up.
+- **Simple stack.** Raw SQL with psycopg 3, plain `.sql` migrations with a short runner (`app/db.py`), no ORM. Small loops in Python where SQL would get clever.
 
 ## Assumptions
 
@@ -80,8 +80,8 @@ migrations/001_init.sql   schema, append-only triggers, current_readings view
 app/main.py               all endpoints
 app/policy.py             access rules (who may read/write what)
 app/security.py           passwords, JWT, device keys
-app/seal.py               sealing job, AnchorWriter, verify
-app/db.py, migrate.py     connection pool and migration runner
+app/seal.py               sealing job, TableAnchor, verify
+app/db.py, migrate.py     database connection and migration runner
 scripts/generate.py       synthetic season
 scripts/load_season.py    load the season through the API, seal once
 scripts/resend_batch.py   re-send one batch (demo)
@@ -90,4 +90,4 @@ tests/                    pytest, against a real Postgres
 
 ## Libraries
 
-FastAPI, Uvicorn, Pydantic (validation), psycopg 3 + psycopg-pool, PyJWT, bcrypt, pytest, httpx; PostgreSQL 16.
+FastAPI, Uvicorn, Pydantic (validation), psycopg 3, PyJWT, bcrypt, pytest, httpx; PostgreSQL 16.

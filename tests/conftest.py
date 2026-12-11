@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.rows import dict_row
 
 BASE_URL = os.environ.get("DATABASE_URL", "postgresql://awd:awd@localhost:5432/awd")
 TEST_URL = os.environ.get("TEST_DATABASE_URL", BASE_URL.rsplit("/", 1)[0] + "/awd_test")
@@ -31,12 +30,12 @@ def test_database():
     with psycopg.connect(admin_url, autocommit=True) as conn:
         if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    db.migrate(TEST_URL)
+    db.migrate()
 
 
 @pytest.fixture
 def conn():
-    with psycopg.connect(TEST_URL, row_factory=dict_row, autocommit=True) as c:
+    with db.connect() as c:
         c.execute(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE")
         yield c
 
