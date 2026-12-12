@@ -91,3 +91,7 @@ tests/                    pytest, against a real Postgres
 ## Libraries
 
 FastAPI, Uvicorn, Pydantic (validation), psycopg 3, PyJWT, bcrypt, pytest, httpx; PostgreSQL 16.
+
+## AI Tools Used
+
+I have used chatgpt and gemini as the tools.
